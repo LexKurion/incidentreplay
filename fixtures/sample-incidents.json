@@ -1,0 +1,52 @@
+[
+  {
+    "id": "sample-trace-regression",
+    "title": "Agent tool regression after prompt update",
+    "service": "support-agent",
+    "severity": "medium",
+    "source": "trace",
+    "occurredAt": "2026-12-20T14:00:00Z",
+    "reproductionSteps": ["Replay trace fixture sample-trace.json", "Compare tool arguments with baseline"],
+    "events": [
+      { "timestamp": "2026-12-20T14:00:00Z", "type": "trace", "summary": "Regression test observed unexpected search query" },
+      { "timestamp": "2026-12-20T14:03:00Z", "type": "agent_decision", "summary": "Agent selected the wrong account scope" }
+    ]
+  },
+  {
+    "id": "sample-deploy-failure",
+    "title": "Migration blocked production deploy",
+    "service": "orders-api",
+    "severity": "high",
+    "source": "deployment_failure",
+    "occurredAt": "2026-12-21T09:15:00Z",
+    "reproductionSteps": ["Apply migration to a populated staging database"],
+    "events": [
+      { "timestamp": "2026-12-21T09:15:00Z", "type": "ci", "summary": "Migration validation failed on lock timeout" }
+    ]
+  },
+  {
+    "id": "sample-webhook-retry",
+    "title": "Webhook retries exceeded delivery window",
+    "service": "billing",
+    "severity": "low",
+    "source": "webhook_delivery",
+    "occurredAt": "2026-12-22T17:30:00Z",
+    "reproductionSteps": ["Replay fixture payload against local receiver"],
+    "events": [
+      { "timestamp": "2026-12-22T17:30:00Z", "type": "delivery", "summary": "Receiver returned 503" },
+      { "timestamp": "2026-12-22T17:31:00Z", "type": "retry", "summary": "Retry succeeded" }
+    ]
+  },
+  {
+    "id": "sample-agent-decision",
+    "title": "Agent selected an unapproved action",
+    "service": "release-agent",
+    "severity": "high",
+    "source": "agent_decision",
+    "occurredAt": "2026-12-23T06:00:00Z",
+    "reproductionSteps": ["Replay the captured decision trace with the same tool policy"],
+    "events": [
+      { "timestamp": "2026-12-23T06:00:00Z", "type": "agent_decision", "summary": "Agent attempted a tool call outside the approved capability set" }
+    ]
+  }
+]
