@@ -23,11 +23,18 @@ export interface IncidentRecord extends Required<Pick<IncidentInput, "id" | "tit
   events: Array<Required<Pick<IncidentEvent, "timestamp" | "type" | "summary">> & Pick<IncidentEvent, "data">>;
 }
 
+// Offsets make timestamps compare wrongly as text, so order by the instant; unparseable values sort as 0.
+const instant = (timestamp: unknown): number => Date.parse(String(timestamp)) || 0;
+
+// Recorded text must not start new Markdown blocks or HTML tags in a postmortem.
+const inline = (value: unknown): string => String(value).replace(/\s*[\r\n]+\s*/g, " ").replace(/</g, "&lt;");
+
 export class IncidentReplayStore {
   private readonly db: DatabaseSync;
   constructor(path: string) {
     if (path !== ":memory:") mkdirSync(dirname(path), { recursive: true });
     this.db = new DatabaseSync(path);
+    this.db.function("instant", { deterministic: true }, instant);
     this.db.exec(`CREATE TABLE IF NOT EXISTS incidents (
       id TEXT PRIMARY KEY, title TEXT NOT NULL, service TEXT NOT NULL, severity TEXT NOT NULL,
       source TEXT NOT NULL, occurred_at TEXT NOT NULL, reproduction_steps TEXT NOT NULL
@@ -57,7 +64,7 @@ export class IncidentReplayStore {
         type: event.type,
         summary: event.summary,
         ...(event.data === undefined ? {} : { data: event.data })
-      })).sort((a, b) => a.timestamp.localeCompare(b.timestamp))
+      })).sort((a, b) => instant(a.timestamp) - instant(b.timestamp))
     };
     this.db.exec("BEGIN");
     try {
@@ -81,7 +88,7 @@ export class IncidentReplayStore {
     const term = `%${query}%`;
     const rows = this.db.prepare(`SELECT DISTINCT i.id FROM incidents i LEFT JOIN events e ON e.incident_id=i.id
       WHERE i.title LIKE ? OR i.service LIKE ? OR i.severity LIKE ? OR i.source LIKE ?
-      OR e.summary LIKE ? OR e.data LIKE ? ORDER BY i.occurred_at DESC LIMIT ?`)
+      OR e.summary LIKE ? OR e.data LIKE ? ORDER BY instant(i.occurred_at) DESC LIMIT ?`)
       .all(term, term, term, term, term, term, limit) as unknown as Array<{ id: string }>;
     return rows.map(row => this.get(row.id)!).filter(Boolean);
   }
@@ -93,7 +100,7 @@ export class IncidentReplayStore {
     } | undefined;
     if (!row) return undefined;
     const events = this.db.prepare(`SELECT timestamp,type,summary,data FROM events
-      WHERE incident_id=? ORDER BY timestamp,id`).all(id) as unknown as Array<{ timestamp: string; type: string; summary: string; data: string }>;
+      WHERE incident_id=? ORDER BY instant(timestamp),id`).all(id) as unknown as Array<{ timestamp: string; type: string; summary: string; data: string }>;
     return {
       id: row.id, title: row.title, service: row.service, severity: row.severity, source: row.source,
       occurredAt: row.occurred_at, reproductionSteps: JSON.parse(row.reproduction_steps) as string[],
@@ -102,7 +109,7 @@ export class IncidentReplayStore {
   }
 
   list(): IncidentRecord[] {
-    const rows = this.db.prepare("SELECT id FROM incidents ORDER BY occurred_at DESC").all() as unknown as Array<{ id: string }>;
+    const rows = this.db.prepare("SELECT id FROM incidents ORDER BY instant(occurred_at) DESC").all() as unknown as Array<{ id: string }>;
     return rows.map(row => this.get(row.id)!);
   }
 
@@ -110,11 +117,11 @@ export class IncidentReplayStore {
     const incident = this.get(id);
     if (!incident) throw new Error(`Unknown incident: ${id}`);
     const timeline = incident.events.map(event =>
-      `- **${event.timestamp} — ${event.type}:** ${event.summary}`).join("\n");
+      `- **${inline(event.timestamp)} — ${inline(event.type)}:** ${inline(event.summary)}`).join("\n");
     const reproduction = incident.reproductionSteps.length
-      ? incident.reproductionSteps.map((step, index) => `${index + 1}. ${step}`).join("\n")
+      ? incident.reproductionSteps.map((step, index) => `${index + 1}. ${inline(step)}`).join("\n")
       : "_No reproduction steps recorded._";
-    return `# Incident: ${incident.title}\n\n- **ID:** ${incident.id}\n- **Service:** ${incident.service}\n- **Severity:** ${incident.severity}\n- **Source:** ${incident.source}\n- **Occurred:** ${incident.occurredAt}\n\n## Timeline\n\n${timeline || "_No events recorded._"}\n\n## Reproduction steps\n\n${reproduction}\n\n## Impact\n\n## Root cause\n\n## Corrective actions\n`;
+    return `# Incident: ${inline(incident.title)}\n\n- **ID:** ${inline(incident.id)}\n- **Service:** ${inline(incident.service)}\n- **Severity:** ${inline(incident.severity)}\n- **Source:** ${inline(incident.source)}\n- **Occurred:** ${inline(incident.occurredAt)}\n\n## Timeline\n\n${timeline || "_No events recorded._"}\n\n## Reproduction steps\n\n${reproduction}\n\n## Impact\n\n## Root cause\n\n## Corrective actions\n`;
   }
 
   close(): void { this.db.close(); }

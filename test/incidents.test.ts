@@ -36,3 +36,23 @@ test("rolls back an incident with a duplicate id", () => {
     store.close();
   }
 });
+
+test("orders timestamps with offsets by instant and keeps recorded text inline", () => {
+  const store = new IncidentReplayStore(":memory:");
+  try {
+    const at = (id: string, time: string) => store.ingest({
+      id, title: "t", source: "trace", occurredAt: time,
+      events: [{ timestamp: "2026-12-23T11:00:00+02:00", type: "a", summary: "first\n## Fake <img>" },
+        { timestamp: "2026-12-23T10:00:00Z", type: "b", summary: "second" }]
+    });
+    const record = at("early", "2026-12-23T11:00:00+02:00");
+    at("late", "2026-12-23T10:00:00Z");
+    assert.deepEqual(record.events.map(event => event.type), ["a", "b"]);
+    assert.deepEqual(store.get("early")?.events.map(event => event.type), ["a", "b"]);
+    assert.deepEqual(store.list().map(incident => incident.id), ["late", "early"]);
+    assert.deepEqual(store.search("second").map(incident => incident.id), ["late", "early"]);
+    assert.match(store.postmortem("early"), /first ## Fake &lt;img>/);
+  } finally {
+    store.close();
+  }
+});
